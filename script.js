@@ -1,4 +1,4 @@
-import dayjs from 'dayjs';
+import * as dayjs from 'dayjs';
 
 // Constants
 const RECORDINGS_INDEX_KEY = 'video_recorder_app_recordings_index';
@@ -399,4 +399,3 @@ function deleteRecording(recordingId) {
         loadAndDisplayRecordings(); // Refresh list in case of inconsistencies
     }
 }
-
