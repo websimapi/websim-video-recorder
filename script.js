@@ -26,44 +26,84 @@ document.addEventListener('DOMContentLoaded', () => {
     recordingsListContainer = document.getElementById('recordingsListContainer');
     recordingsListUl = document.getElementById('recordingsList');
 
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert("Your browser does not support camera access (getUserMedia). Please try a different browser.");
+    // Security Context Check: getUserMedia requires HTTPS or localhost/file
+    if (!window.isSecureContext && 
+        window.location.protocol !== 'file:' && 
+        window.location.hostname !== 'localhost' && 
+        window.location.hostname !== '127.0.0.1') {
+        alert("Camera and microphone access require a secure connection (HTTPS). Please load this page over HTTPS for recording features.");
         toggleRecordButton.disabled = true;
-        viewRecordingsButton.disabled = true;
-        return;
+        // Note: viewRecordingsButton might still be functional for existing recordings
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("Your browser does not support camera access (getUserMedia API). Please try a different browser or update your current one.");
+        toggleRecordButton.disabled = true;
+        // return; // Don't return, allow other initializations like view recordings
     }
     if (!window.MediaRecorder) {
-        alert("Your browser does not support MediaRecorder API. Video recording is not available.");
-        toggleRecordButton.disabled = true;
-        return;
+        alert("Your browser does not support MediaRecorder API. Video recording is not available in this browser.");
+        toggleRecordButton.disabled = true; // Disable recording if MediaRecorder is not supported
+        // return; 
     }
 
 
     toggleRecordButton.addEventListener('click', handleToggleRecording);
     viewRecordingsButton.addEventListener('click', toggleRecordingsView);
 
-    updateButtonState();
+    updateButtonState(); // Set initial button text
 });
 
 async function handleToggleRecording() {
-    toggleRecordButton.disabled = true; // Prevent double clicks
+    toggleRecordButton.disabled = true; // Prevent double clicks, called functions will re-enable
     if (isRecording) {
-        await stopRecording(); // stopRecording will re-enable button via updateButtonState in onstop
+        await stopRecording();
     } else {
         await startRecording();
     }
-    updateButtonState(); // Update for startRecording, onstop handles for stopRecording
-    // Re-enable button if startRecording failed or if it was a quick stop without onstop being called
-    if (!isRecording || (mediaRecorder && mediaRecorder.state === "inactive")) {
-         toggleRecordButton.disabled = false;
+    // updateButtonState(); // Now called by start/stopRecording functions
+}
+
+async function checkPermissions() {
+    if (!navigator.permissions || !navigator.permissions.query) {
+        console.warn("Permissions API not supported by this browser. Proceeding directly to getUserMedia, which will prompt if necessary.");
+        return 'prompt_fallback'; // Indicate that we should proceed to getUserMedia
+    }
+
+    try {
+        const cameraPermission = await navigator.permissions.query({ name: 'camera' });
+        const microphonePermission = await navigator.permissions.query({ name: 'microphone' });
+
+        if (cameraPermission.state === 'denied' || microphonePermission.state === 'denied') {
+            alert("Access to camera and/or microphone has been previously denied. Please go to your browser's site settings to allow these permissions for this page.");
+            return 'denied';
+        }
+        if (cameraPermission.state === 'granted' && microphonePermission.state === 'granted') {
+            return 'granted';
+        }
+        return 'prompt'; // Default is 'prompt' if not denied or granted
+    } catch (err) {
+        console.error("Error querying permissions:", err);
+        alert("Could not determine permission status. Will attempt to request access.");
+        return 'prompt_fallback'; // Proceed to getUserMedia on error
     }
 }
 
+
 async function startRecording() {
+    const permissionState = await checkPermissions();
+
+    if (permissionState === 'denied') {
+        isRecording = false; // Ensure state is correct
+        updateButtonState();
+        toggleRecordButton.disabled = false; // Re-enable button
+        return;
+    }
+    // For 'granted', 'prompt', or 'prompt_fallback', we proceed to getUserMedia.
+
     try {
         currentStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
         previewVideo.srcObject = currentStream;
-        // Muted and playsinline are set in HTML. Autoplay will start it.
 
         recordedChunks = [];
         const options = getSupportedMimeType();
@@ -77,9 +117,9 @@ async function startRecording() {
         };
 
         mediaRecorder.onstop = async () => {
-            isRecording = false; // Set before async save operation
+            isRecording = false; 
             updateButtonState();
-            toggleRecordButton.disabled = false; // Re-enable button
+            toggleRecordButton.disabled = false; 
 
             if (currentStream) {
                 currentStream.getTracks().forEach(track => track.stop());
@@ -89,10 +129,12 @@ async function startRecording() {
 
             if (recordedChunks.length > 0 && currentRecordingId) {
                 await saveRecordingChunks(currentRecordingId, recordedChunks, mediaRecorder.mimeType);
+            } else if (!currentRecordingId && recordedChunks.length > 0) {
+                console.warn("Recorded chunks exist but no recording ID. Data not saved.");
             } else {
                 console.log("No data recorded or recording ID missing.");
             }
-            recordedChunks = []; // Clear for next recording
+            recordedChunks = []; 
             currentRecordingId = null;
         };
         
@@ -104,6 +146,7 @@ async function startRecording() {
             toggleRecordButton.disabled = false;
             if (currentStream) {
                 currentStream.getTracks().forEach(track => track.stop());
+                currentStream = null;
             }
         };
 
@@ -113,14 +156,32 @@ async function startRecording() {
         console.log("Recording started with mimeType:", mediaRecorder.mimeType);
 
     } catch (err) {
-        console.error("Error starting recording:", err);
-        alert(`Could not start recording: ${err.name} - ${err.message}. Check camera/microphone permissions.`);
+        console.error("Error starting recording (getUserMedia or MediaRecorder setup):", err);
+        let userMessage = `Could not start recording: ${err.name}.`;
+        if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+            userMessage += " Access to camera and/or microphone was denied. Please check your browser's site settings and ensure you've granted permission. You may need to refresh the page after changing settings.";
+        } else if (err.name === "NotFoundError" || err.name === "DevicesNotFoundError") {
+            userMessage += " No camera or microphone found. Please ensure they are connected and enabled.";
+        } else if (err.name === "NotReadableError" || err.name === "TrackStartError") {
+            userMessage += " Camera or microphone is already in use by another application or a hardware error occurred.";
+        } else if (err.name === "AbortError") {
+             userMessage += " The request for camera/microphone was dismissed, possibly by the user or another action.";
+        } else if (err.name === "SecurityError") {
+            userMessage += " Access to camera/microphone was blocked by a security policy. This page might need to be on HTTPS or have specific browser flags enabled.";
+        } else {
+            userMessage += " An unexpected error occurred. Check camera/microphone permissions and ensure they are not in use by another app.";
+        }
+        alert(userMessage);
+        
         isRecording = false;
         if (currentStream) {
             currentStream.getTracks().forEach(track => track.stop());
             currentStream = null;
         }
-        toggleRecordButton.disabled = false; // Re-enable button on error
+    } finally {
+        // This block executes whether try was successful or an error occurred (and was caught)
+        updateButtonState();
+        toggleRecordButton.disabled = false; // Ensure button is re-enabled
     }
 }
 
@@ -141,18 +202,17 @@ function getSupportedMimeType() {
     return {}; // Use browser default
 }
 
-
 async function stopRecording() {
-    if (mediaRecorder && mediaRecorder.state === "recording") {
-        mediaRecorder.stop(); // This will trigger 'onstop' which handles cleanup and saving
+    if (mediaRecorder && (mediaRecorder.state === "recording" || mediaRecorder.state === "paused")) {
+        mediaRecorder.stop(); // This will trigger 'onstop' which handles cleanup and state
         console.log("Recording stop requested.");
-    } else if (mediaRecorder && mediaRecorder.state === "paused") {
-        mediaRecorder.stop();
+        // onstop will set isRecording = false, updateButtonState, and toggleRecordButton.disabled = false
     } else {
-        // If mediaRecorder is not active, ensure state is clean
-        isRecording = false;
+        // If mediaRecorder is not active or already stopped, ensure state is clean
+        console.log("Stop recording called, but MediaRecorder not active or already stopped.");
+        isRecording = false; // Explicitly set, though likely already false
         updateButtonState();
-        toggleRecordButton.disabled = false;
+        toggleRecordButton.disabled = false; // Re-enable button
         if (currentStream) {
             currentStream.getTracks().forEach(track => track.stop());
             currentStream = null;
@@ -218,7 +278,6 @@ function cleanupFailedSave(recordingId, chunkCount) {
     }
 }
 
-
 function blobToBase64(blob) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -248,7 +307,6 @@ function base64ToBlob(base64, type = 'application/octet-stream') {
         throw e; // Re-throw to be caught by caller
     }
 }
-
 
 function toggleRecordingsView() {
     if (recordingsListContainer.style.display === 'none' || recordingsListContainer.style.display === '') {
@@ -340,7 +398,6 @@ async function getRecordingBlobById(recordingId) {
     }
     return new Blob(chunkBlobs, { type: recMeta.mimeType });
 }
-
 
 async function downloadRecording(recordingId) {
     const downloadButton = event.target;
