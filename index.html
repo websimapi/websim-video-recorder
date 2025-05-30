@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Recorder</title>
+    <link rel="stylesheet" href="style.css">
+    <script type="importmap">
+    {
+      "imports": {
+        "dayjs": "https://cdn.jsdelivr.net/npm/dayjs@1.11.10/dayjs.min.js"
+      }
+    }
+    </script>
+</head>
+<body>
+    <div class="container">
+        <h1>Video Recorder</h1>
+
+        <!-- Hidden video element for MediaRecorder stream -->
+        <video id="preview" width="1" height="1" autoplay muted playsinline></video>
+
+        <div class="controls">
+            <button id="toggleRecordButton">Start Recording</button>
+            <button id="viewRecordingsButton">View Recordings</button>
+        </div>
+
+        <div id="recordingsListContainer" style="display:none;">
+            <h2>My Recordings</h2>
+            <ul id="recordingsList">
+                <!-- Recordings will be listed here -->
+            </ul>
+        </div>
+    </div>
+
+    <script type="module" src="script.js"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>
+
